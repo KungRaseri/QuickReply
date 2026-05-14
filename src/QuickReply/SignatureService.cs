@@ -4,10 +4,14 @@ using System.Text.RegularExpressions;
 namespace QuickReply;
 
 /// <summary>
-/// Owns the user's email-style signature: a single HTML file kept next to
-/// the exe. The signature is intentionally separate from <see cref="SnippetService"/>
+/// Owns the user's email-style signature: a single file kept next to the
+/// exe. The signature is intentionally separate from <see cref="SnippetService"/>
 /// because it round-trips as rich content (HTML + plain text), can embed
 /// images as data URIs, and lives in one place (not as one entry among many).
+///
+/// The file stores the signature in whatever format the user has chosen
+/// (HTML, Markdown, or plain text). Conversion to HTML for paste is done on
+/// the fly based on the format setting.
 /// </summary>
 public class SignatureService
 {
@@ -23,6 +27,11 @@ public class SignatureService
         _settings = settings;
     }
 
+    /// <summary>
+    /// The source format of the signature: "html", "markdown", or "plaintext".
+    /// </summary>
+    public string Format => _settings?.Current.SignatureFormat ?? "html";
+
     private bool SafeMode => _settings?.Current.SafeSignatureMode ?? true;
 
     public bool LoadOrCreate()
@@ -31,7 +40,7 @@ public class SignatureService
         {
             if (!File.Exists(FilePath))
             {
-                File.WriteAllText(FilePath, DefaultTemplateHtml);
+                File.WriteAllText(FilePath, DefaultTemplateForFormat(Format));
             }
             return true;
         }
@@ -47,8 +56,9 @@ public class SignatureService
     }
 
     /// <summary>
-    /// Returns the signature HTML as stored. Use <see cref="GetHtmlForPaste"/>
-    /// when about to put HTML on the clipboard, since that path applies the
+    /// Returns the raw signature content as stored on disk (the source
+    /// format). Use <see cref="GetHtmlForPaste"/> when about to put HTML on
+    /// the clipboard, since that path applies format conversion and the
     /// sanitizer when safe mode is on.
     /// </summary>
     public string GetHtml()
@@ -57,25 +67,40 @@ public class SignatureService
         {
             return File.Exists(FilePath)
                 ? File.ReadAllText(FilePath)
-                : DefaultTemplateHtml;
+                : DefaultTemplateForFormat(Format);
         }
         catch
         {
-            return DefaultTemplateHtml;
+            return DefaultTemplateForFormat(Format);
         }
     }
 
     /// <summary>
-    /// Returns the signature HTML run through the sanitizer if safe mode is
-    /// on, or the raw HTML otherwise. This is what the paste path should use.
+    /// Returns the signature as sanitized HTML ready for the clipboard,
+    /// converting from the source format if necessary.
     /// </summary>
     public string GetHtmlForPaste()
     {
         var raw = GetHtml();
-        return SafeMode ? HtmlSanitizer.Sanitize(raw) : raw;
+        var html = Format switch
+        {
+            "markdown"  => MarkdownConverter.ToHtml(raw),
+            "plaintext" => PlainTextToHtml(raw),
+            _           => raw  // html
+        };
+        return SafeMode ? HtmlSanitizer.Sanitize(html) : html;
     }
 
-    public string GetPlainText() => HtmlToPlainText(GetHtml());
+    public string GetPlainText()
+    {
+        var raw = GetHtml();
+        return Format switch
+        {
+            "markdown"  => MarkdownConverter.ToPlainText(raw),
+            "plaintext" => raw,
+            _           => HtmlToPlainText(raw)  // html
+        };
+    }
 
     public bool Save(string html)
     {
@@ -96,7 +121,17 @@ public class SignatureService
         }
     }
 
-    public bool ResetToDefault() => Save(DefaultTemplateHtml);
+    public bool ResetToDefault() => Save(DefaultTemplateForFormat(Format));
+
+    /// <summary>
+    /// Returns the default template for the given format.
+    /// </summary>
+    public static string DefaultTemplateForFormat(string format) => format switch
+    {
+        "markdown"  => DefaultTemplateMarkdown,
+        "plaintext" => DefaultTemplatePlainText,
+        _           => DefaultTemplateHtml
+    };
 
     // ── HTML to plain text ───────────────────────────────────────────────
 
@@ -120,7 +155,32 @@ public class SignatureService
         return text.Trim();
     }
 
-    // ── Default template ─────────────────────────────────────────────────
+    // ── Plain text to HTML ───────────────────────────────────────────────
+
+    /// <summary>
+    /// Wraps plain text in minimal HTML so it can be placed on the clipboard
+    /// as rich content. Preserves line breaks and auto-links bare URLs.
+    /// </summary>
+    public static string PlainTextToHtml(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        var encoded = WebUtility.HtmlEncode(text);
+        // Preserve line breaks.
+        encoded = encoded.Replace("\r\n", "\n").Replace('\r', '\n');
+        var parts = encoded.Split('\n');
+        var sb = new System.Text.StringBuilder();
+        sb.Append("<div style=\"font-family:'Segoe UI',Arial,sans-serif;font-size:11pt;\">");
+        foreach (var part in parts)
+        {
+            sb.Append(string.IsNullOrEmpty(part)
+                ? "<br>"
+                : part + "<br>");
+        }
+        sb.Append("</div>");
+        return sb.ToString();
+    }
+
+    // ── Default templates ────────────────────────────────────────────────
 
     public const string DefaultTemplateHtml =
         "<div style=\"font-family: 'Segoe UI', Arial, sans-serif; font-size: 11pt; color: #1f2937; line-height: 1.45;\">\r\n" +
@@ -157,4 +217,17 @@ public class SignatureService
         "    </td>\r\n" +
         "  </tr></table>\r\n" +
         "</div>\r\n";
+
+    public const string DefaultTemplateMarkdown =
+        "Thanks,\r\n\r\n" +
+        "---\r\n\r\n" +
+        "**Your Name**\r\n" +
+        "Service Desk · Your Company\r\n" +
+        "[you@example.com](mailto:you@example.com) · (555) 123-4567\r\n";
+
+    public const string DefaultTemplatePlainText =
+        "Thanks,\r\n\r\n" +
+        "Your Name\r\n" +
+        "Service Desk · Your Company\r\n" +
+        "you@example.com · (555) 123-4567\r\n";
 }

@@ -234,6 +234,7 @@ internal class Installer
             CheckForUpdatesOnStartup = true,
             RandomizeResponses = choices.RandomizeResponses,
             SignatureCode = "sig",
+            SignatureFormat = "html",
             TutorialShown = false,
             SafeSignatureMode = true
         };

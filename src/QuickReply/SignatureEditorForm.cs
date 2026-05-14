@@ -7,7 +7,8 @@ public class SignatureEditorForm : Form
 {
     private readonly SignatureService _signatures;
 
-    private TextBox _htmlEditor = null!;
+    private string _currentFormat;
+    private TextBox _sourceEditor = null!;
     private CardPanel _editorCard = null!;
     private WebBrowser _preview = null!;
     private CardPanel _previewCard = null!;
@@ -18,26 +19,48 @@ public class SignatureEditorForm : Form
     private ActionButton _templateButton = null!;
     private Label _statusLabel = null!;
     private Label _safetyLabel = null!;
+    private Label _editorLabel = null!;
+    private Label _subtitleLabel = null!;
+    private ChipButton _htmlFormatBtn = null!;
+    private ChipButton _mdFormatBtn = null!;
+    private ChipButton _plainFormatBtn = null!;
     private bool _isDirty;
+    private bool _previewReady; // true once the WebBrowser document is initialised
 
     public SignatureEditorForm(SignatureService signatures)
     {
         _signatures = signatures;
+        _currentFormat = _signatures.Format;
         InitializeUi();
 
-        _htmlEditor.Text = _signatures.GetHtml();
-        UpdatePreview();
+        _sourceEditor.Text = _signatures.GetHtml();
         _isDirty = false;
         UpdateStatus();
         UpdateSafetyBanner();
+
+        // Defer the initial preview until the WebBrowser handle is ready.
+        Shown += (_, _) => UpdatePreview();
     }
 
     private void UpdateSafetyBanner()
     {
-        var warnings = HtmlSanitizer.Inspect(_htmlEditor.Text);
+        if (_currentFormat == "plaintext")
+        {
+            _safetyLabel.Text = "Plain text signatures are always safe (no scripts, tags, or links to sanitize).";
+            _safetyLabel.ForeColor = Theme.Success;
+            return;
+        }
+
+        var htmlToInspect = _currentFormat == "markdown"
+            ? MarkdownConverter.ToHtml(_sourceEditor.Text)
+            : _sourceEditor.Text;
+
+        var warnings = HtmlSanitizer.Inspect(htmlToInspect);
         if (warnings.Count == 0)
         {
-            _safetyLabel.Text = "Safe mode is on. Signature HTML is sanitized before paste (scripts, event handlers, javascript: URLs are stripped).";
+            _safetyLabel.Text = _currentFormat == "markdown"
+                ? "Safe mode is on. Markdown is converted to HTML and sanitized before paste (scripts, event handlers, javascript: URLs are stripped)."
+                : "Safe mode is on. Signature HTML is sanitized before paste (scripts, event handlers, javascript: URLs are stripped).";
             _safetyLabel.ForeColor = Theme.Success;
             return;
         }
@@ -74,9 +97,9 @@ public class SignatureEditorForm : Form
             AutoSize = true,
             Location = new Point(pad, 20)
         };
-        var subtitleLabel = new Label
+        _subtitleLabel = new Label
         {
-            Text = "Edit the HTML on the left. The right pane previews how it will look when pasted.",
+            Text = FormatSubtitle(),
             Font = Theme.Subtitle(),
             ForeColor = Theme.TextMuted,
             BackColor = Theme.Bg,
@@ -84,13 +107,29 @@ public class SignatureEditorForm : Form
             Location = new Point(pad + 2, 50)
         };
 
+        // ── Format selector ───────────────────────────────────────────────
+        var formatLabel = new Label
+        {
+            Text = "FORMAT",
+            Font = Theme.Caps(),
+            ForeColor = Theme.TextMuted,
+            BackColor = Theme.Bg,
+            AutoSize = true,
+            Location = new Point(pad, 84)
+        };
+
+        _htmlFormatBtn = MakeFormatChip("HTML", new Point(pad, 100), "html");
+        _mdFormatBtn   = MakeFormatChip("Markdown", new Point(pad + _htmlFormatBtn.Width + 6, 100), "markdown");
+        _plainFormatBtn = MakeFormatChip("Plain text", new Point(pad + _htmlFormatBtn.Width + 6 + _mdFormatBtn.Width + 6, 100), "plaintext");
+        SyncFormatChips();
+
         // ── Toolbar ───────────────────────────────────────────────────────
         _insertImageButton = new ActionButton
         {
             Text = "Insert image...",
             Style = ActionButtonStyle.Secondary,
             Size = new Size(130, 30),
-            Location = new Point(pad, 92),
+            Location = new Point(pad, 138),
             BackColor = Theme.Bg
         };
         _insertImageButton.Click += (_, _) => InsertImageFromFile();
@@ -100,7 +139,7 @@ public class SignatureEditorForm : Form
             Text = "Templates...",
             Style = ActionButtonStyle.Secondary,
             Size = new Size(120, 30),
-            Location = new Point(pad + 138, 92),
+            Location = new Point(pad + 138, 138),
             BackColor = Theme.Bg
         };
         _templateButton.Click += (_, _) => ShowTemplateMenu();
@@ -110,7 +149,7 @@ public class SignatureEditorForm : Form
             Text = "Reset to default",
             Style = ActionButtonStyle.Ghost,
             Size = new Size(140, 30),
-            Location = new Point(pad + 266, 92),
+            Location = new Point(pad + 266, 138),
             BackColor = Theme.Bg
         };
         _resetButton.Click += (_, _) =>
@@ -121,29 +160,31 @@ public class SignatureEditorForm : Form
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (choice == DialogResult.Yes)
             {
-                _htmlEditor.Text = SignatureService.DefaultTemplateHtml;
+                _sourceEditor.Text = SignatureService.DefaultTemplateForFormat(_currentFormat);
             }
         };
 
+        SyncToolbarForFormat();
+
         // ── Editor pane ───────────────────────────────────────────────────
-        var editorLabel = new Label
+        _editorLabel = new Label
         {
-            Text = "HTML",
+            Text = FormatEditorLabel(),
             Font = Theme.Caps(),
             ForeColor = Theme.TextMuted,
             BackColor = Theme.Bg,
             AutoSize = true,
-            Location = new Point(pad, 140)
+            Location = new Point(pad, 178)
         };
         _editorCard = new CardPanel
         {
-            Location = new Point(pad, 160),
-            Size = new Size(paneWidth, 360),
+            Location = new Point(pad, 198),
+            Size = new Size(paneWidth, 322),
             FillColor = Theme.BgRaised,
             BorderColor = Theme.Border,
             BackColor = Theme.Bg
         };
-        _htmlEditor = new TextBox
+        _sourceEditor = new TextBox
         {
             Multiline = true,
             AcceptsReturn = true,
@@ -157,16 +198,16 @@ public class SignatureEditorForm : Form
             Location = new Point(12, 10),
             Size = new Size(_editorCard.Width - 24, _editorCard.Height - 20)
         };
-        _htmlEditor.TextChanged += (_, _) =>
+        _sourceEditor.TextChanged += (_, _) =>
         {
             _isDirty = true;
             UpdatePreview();
             UpdateStatus();
             UpdateSafetyBanner();
         };
-        _htmlEditor.GotFocus  += (_, _) => { _editorCard.IsFocused = true;  _editorCard.Invalidate(); };
-        _htmlEditor.LostFocus += (_, _) => { _editorCard.IsFocused = false; _editorCard.Invalidate(); };
-        _editorCard.Controls.Add(_htmlEditor);
+        _sourceEditor.GotFocus  += (_, _) => { _editorCard.IsFocused = true;  _editorCard.Invalidate(); };
+        _sourceEditor.LostFocus += (_, _) => { _editorCard.IsFocused = false; _editorCard.Invalidate(); };
+        _editorCard.Controls.Add(_sourceEditor);
 
         // ── Preview pane ──────────────────────────────────────────────────
         var previewLabel = new Label
@@ -176,12 +217,12 @@ public class SignatureEditorForm : Form
             ForeColor = Theme.TextMuted,
             BackColor = Theme.Bg,
             AutoSize = true,
-            Location = new Point(pad + paneWidth + 24, 140)
+            Location = new Point(pad + paneWidth + 24, 178)
         };
         _previewCard = new CardPanel
         {
-            Location = new Point(pad + paneWidth + 24, 160),
-            Size = new Size(paneWidth, 360),
+            Location = new Point(pad + paneWidth + 24, 198),
+            Size = new Size(paneWidth, 322),
             FillColor = Color.White,
             BorderColor = Theme.Border,
             BackColor = Theme.Bg
@@ -251,11 +292,15 @@ public class SignatureEditorForm : Form
         _saveButton.Click += (_, _) => DoSave();
 
         Controls.Add(titleLabel);
-        Controls.Add(subtitleLabel);
+        Controls.Add(_subtitleLabel);
+        Controls.Add(formatLabel);
+        Controls.Add(_htmlFormatBtn);
+        Controls.Add(_mdFormatBtn);
+        Controls.Add(_plainFormatBtn);
         Controls.Add(_insertImageButton);
         Controls.Add(_templateButton);
         Controls.Add(_resetButton);
-        Controls.Add(editorLabel);
+        Controls.Add(_editorLabel);
         Controls.Add(_editorCard);
         Controls.Add(previewLabel);
         Controls.Add(_previewCard);
@@ -284,18 +329,151 @@ public class SignatureEditorForm : Form
         PerformLayout();
     }
 
+    // ── Format switching ────────────────────────────────────────────────
+
+    private ChipButton MakeFormatChip(string label, Point location, string format)
+    {
+        // Measure the label text to size the chip to fit cleanly.
+        var textSize = TextRenderer.MeasureText(label, Theme.ChipCode());
+        var width = textSize.Width + 24; // 12px padding each side
+        var btn = new ChipButton
+        {
+            Code = label,
+            Label = string.Empty,
+            Size = new Size(width, 28),
+            Location = location,
+            BackColor = Theme.Bg
+        };
+        btn.Click += (_, _) => SwitchFormat(format);
+        return btn;
+    }
+
+    private void SyncFormatChips()
+    {
+        _htmlFormatBtn.Selected = _currentFormat == "html";
+        _mdFormatBtn.Selected   = _currentFormat == "markdown";
+        _plainFormatBtn.Selected = _currentFormat == "plaintext";
+        _htmlFormatBtn.Invalidate();
+        _mdFormatBtn.Invalidate();
+        _plainFormatBtn.Invalidate();
+    }
+
+    private void SwitchFormat(string format)
+    {
+        if (format == _currentFormat) return;
+
+        // If there are unsaved changes the user is about to lose, confirm first.
+        if (_isDirty)
+        {
+            var choice = MessageBox.Show(this,
+                "Switching format will convert your signature to the new format. Some formatting may not survive the conversion and unsaved changes will be lost.\n\nContinue?",
+                "QuickReply",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (choice != DialogResult.Yes) return;
+        }
+
+        var newContent = ConvertContentForFormatSwitch(_sourceEditor.Text, _currentFormat, format);
+        _currentFormat = format;
+        _sourceEditor.Text = newContent;
+        _isDirty = _sourceEditor.Text != _signatures.GetHtml();
+
+        _subtitleLabel.Text = FormatSubtitle();
+        _editorLabel.Text = FormatEditorLabel();
+        SyncToolbarForFormat();
+        SyncFormatChips();
+        UpdatePreview();
+        UpdateStatus();
+        UpdateSafetyBanner();
+    }
+
+    private static string ConvertContentForFormatSwitch(string content, string fromFormat, string toFormat)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return SignatureService.DefaultTemplateForFormat(toFormat);
+
+        // Direct conversion table. Falls back to plain-text intermediate
+        // only for combinations that don't have a direct path.
+        return (fromFormat, toFormat) switch
+        {
+            // HTML → Markdown: strip tags, convert to Markdown syntax
+            ("html", "markdown") => MarkdownConverter.HtmlToMarkdown(content),
+
+            // Markdown → HTML: convert Markdown to HTML
+            ("markdown", "html") => MarkdownConverter.ToHtml(content),
+
+            // HTML → Plain text: strip all tags
+            ("html", "plaintext") => SignatureService.HtmlToPlainText(content),
+
+            // Markdown → Plain text: strip all Markdown markers
+            ("markdown", "plaintext") => MarkdownConverter.ToPlainText(content),
+
+            // Plain text → HTML: wrap in minimal HTML
+            ("plaintext", "html") => SignatureService.PlainTextToHtml(content),
+
+            // Plain text → Markdown: plain text is valid Markdown as-is
+            ("plaintext", "markdown") => content,
+
+            // Same format (shouldn't happen, but be safe)
+            _ => content
+        };
+    }
+
+    private void SyncToolbarForFormat()
+    {
+        _insertImageButton.Enabled = _currentFormat != "plaintext";
+        _insertImageButton.Visible = _currentFormat != "plaintext";
+        _templateButton.Enabled = true;
+    }
+
+    private string FormatSubtitle() => _currentFormat switch
+    {
+        "markdown"  => "Edit the Markdown on the left. The right pane previews how it will look when pasted.",
+        "plaintext" => "Edit the plain text on the left. The right pane previews how it will look when pasted.",
+        _           => "Edit the HTML on the left. The right pane previews how it will look when pasted."
+    };
+
+    private string FormatEditorLabel() => _currentFormat switch
+    {
+        "markdown"  => "MARKDOWN",
+        "plaintext" => "PLAIN TEXT",
+        _           => "HTML"
+    };
+
     // ── Editor operations ───────────────────────────────────────────────
 
     private void UpdatePreview()
     {
         try
         {
-            // DocumentText set after the handle exists; WebBrowser handles re-render.
-            _preview.DocumentText = WrapForPreview(_htmlEditor.Text);
+            if (!_preview.IsHandleCreated) return;
+
+            var bodyHtml = _currentFormat switch
+            {
+                "markdown"  => MarkdownConverter.ToHtml(_sourceEditor.Text),
+                "plaintext" => SignatureService.PlainTextToHtml(_sourceEditor.Text),
+                _           => _sourceEditor.Text
+            };
+
+            if (!_previewReady || _preview.Document == null)
+            {
+                // First render: load the full document shell.
+                _preview.DocumentText = WrapForPreview(bodyHtml);
+                _previewReady = true;
+            }
+            else
+            {
+                // Subsequent renders: update only the body content.
+                // This avoids a full page reload and keeps the preview reactive.
+                if (_preview.Document.Body != null)
+                    _preview.Document.Body.InnerHtml = bodyHtml;
+                else
+                    _preview.DocumentText = WrapForPreview(bodyHtml);
+            }
         }
         catch
         {
-            // Bad HTML will not crash the form. Worst case the preview is blank.
+            // Bad input or DOM not ready will not crash the form.
+            // On next keystroke, fall back to a full DocumentText reload.
+            _previewReady = false;
         }
     }
 
@@ -306,6 +484,8 @@ public class SignatureEditorForm : Form
 
     private void InsertImageFromFile()
     {
+        if (_currentFormat == "plaintext") return;
+
         using var dlg = new OpenFileDialog
         {
             Title = "Choose an image to embed",
@@ -320,12 +500,21 @@ public class SignatureEditorForm : Form
             var mime  = MimeFromExtension(Path.GetExtension(dlg.FileName));
             var b64   = Convert.ToBase64String(bytes);
             var altText = Path.GetFileNameWithoutExtension(dlg.FileName);
-            var imgTag = $"<img src=\"data:{mime};base64,{b64}\" alt=\"{WebUtility.HtmlEncode(altText)}\" style=\"max-width: 200px; height: auto;\">";
 
-            var start = _htmlEditor.SelectionStart;
-            _htmlEditor.Text = _htmlEditor.Text.Insert(start, imgTag);
-            _htmlEditor.SelectionStart = start + imgTag.Length;
-            _htmlEditor.Focus();
+            string tag;
+            if (_currentFormat == "markdown")
+            {
+                tag = $"![{altText}](data:{mime};base64,{b64})";
+            }
+            else
+            {
+                tag = $"<img src=\"data:{mime};base64,{b64}\" alt=\"{WebUtility.HtmlEncode(altText)}\" style=\"max-width: 200px; height: auto;\">";
+            }
+
+            var start = _sourceEditor.SelectionStart;
+            _sourceEditor.Text = _sourceEditor.Text.Insert(start, tag);
+            _sourceEditor.SelectionStart = start + tag.Length;
+            _sourceEditor.Focus();
 
             if (bytes.Length > 200 * 1024)
             {
@@ -352,16 +541,29 @@ public class SignatureEditorForm : Form
     private void ShowTemplateMenu()
     {
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Default (with contact info)", null, (_, _) =>
-            ReplaceWithTemplate(SignatureService.DefaultTemplateHtml));
-        menu.Items.Add("Minimal", null, (_, _) =>
-            ReplaceWithTemplate(SignatureService.MinimalTemplateHtml));
-        menu.Items.Add("With logo placeholder", null, (_, _) =>
-            ReplaceWithTemplate(SignatureService.WithLogoTemplateHtml));
+        if (_currentFormat == "html")
+        {
+            menu.Items.Add("Default (with contact info)", null, (_, _) =>
+                ReplaceWithTemplate(SignatureService.DefaultTemplateHtml));
+            menu.Items.Add("Minimal", null, (_, _) =>
+                ReplaceWithTemplate(SignatureService.MinimalTemplateHtml));
+            menu.Items.Add("With logo placeholder", null, (_, _) =>
+                ReplaceWithTemplate(SignatureService.WithLogoTemplateHtml));
+        }
+        else if (_currentFormat == "markdown")
+        {
+            menu.Items.Add("Default (with contact info)", null, (_, _) =>
+                ReplaceWithTemplate(SignatureService.DefaultTemplateMarkdown));
+        }
+        else
+        {
+            menu.Items.Add("Default (with contact info)", null, (_, _) =>
+                ReplaceWithTemplate(SignatureService.DefaultTemplatePlainText));
+        }
         menu.Show(_templateButton, new Point(0, _templateButton.Height));
     }
 
-    private void ReplaceWithTemplate(string html)
+    private void ReplaceWithTemplate(string text)
     {
         if (_isDirty)
         {
@@ -371,12 +573,12 @@ public class SignatureEditorForm : Form
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (choice != DialogResult.Yes) return;
         }
-        _htmlEditor.Text = html;
+        _sourceEditor.Text = text;
     }
 
     private void DoSave()
     {
-        if (_signatures.Save(_htmlEditor.Text))
+        if (_signatures.Save(_sourceEditor.Text))
         {
             _isDirty = false;
             _statusLabel.Text = $"Saved {DateTime.Now:HH:mm:ss}.";
@@ -402,7 +604,7 @@ public class SignatureEditorForm : Form
 
     private void UpdateStatus()
     {
-        var byteCount = System.Text.Encoding.UTF8.GetByteCount(_htmlEditor.Text);
+        var byteCount = System.Text.Encoding.UTF8.GetByteCount(_sourceEditor.Text);
         var size = byteCount switch
         {
             < 1024            => $"{byteCount} bytes",

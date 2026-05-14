@@ -334,6 +334,7 @@ Any `{{date:FORMAT}}` placeholder is replaced with the current local date/time u
   "CheckForUpdatesOnStartup": true,
   "RandomizeResponses": true,
   "SignatureCode": "sig",
+  "SignatureFormat": "html",
   "TutorialShown": false,
   "SafeSignatureMode": true
 }
@@ -352,6 +353,7 @@ You do not have to touch this file. The tray menu's **Settings...** item covers 
 | `CheckForUpdatesOnStartup` | If `true` (default), pings GitHub once shortly after launch |
 | `RandomizeResponses` | If `true` (default), picks a random variant when a code has multiple replies |
 | `SignatureCode` | Picker code that triggers a rich-text signature paste. Defaults to `sig` |
+| `SignatureFormat` | Source format for the signature: `html`, `markdown`, or `plaintext` |
 | `TutorialShown` | Set to `true` once the first-launch tutorial has been seen |
 | `SafeSignatureMode` | If `true` (default), strips dangerous HTML from the signature before paste |
 

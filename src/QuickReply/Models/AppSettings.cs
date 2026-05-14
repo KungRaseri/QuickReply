@@ -2,6 +2,11 @@ namespace QuickReply.Models;
 
 public class AppSettings
 {
+    /// <summary>Format constants for <see cref="SignatureFormat"/>.</summary>
+    public const string FmtHtml      = "html";
+    public const string FmtMarkdown  = "markdown";
+    public const string FmtPlainText = "plaintext";
+
     public bool AutoPaste { get; set; } = true;
     public bool RestoreClipboardAfterPaste { get; set; } = true;
     public int ClipboardRestoreDelayMs { get; set; } = 2500;
@@ -12,6 +17,15 @@ public class AppSettings
     public bool RandomizeResponses { get; set; } = true;
     public string SignatureCode { get; set; } = "sig";
     public bool TutorialShown { get; set; } = false;
+
+    /// <summary>
+    /// The source format for the signature. Determines how the raw signature
+    /// content in signature.html is interpreted and edited.
+    ///   "html"      — raw HTML (legacy behaviour)
+    ///   "markdown"  — Markdown, converted to HTML on paste
+    ///   "plaintext" — plain text, wrapped in minimal HTML on paste
+    /// </summary>
+    public string SignatureFormat { get; set; } = FmtHtml;
 
     /// <summary>
     /// When true (default), signature HTML is sanitized before save and before

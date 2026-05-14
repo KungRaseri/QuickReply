@@ -92,6 +92,13 @@ internal class ChipButton : Control
     public string Code { get; set; } = string.Empty;
     public string Label { get; set; } = string.Empty;
 
+    /// <summary>
+    /// When true, the chip renders in a persistent "active" state (filled
+    /// accent background with high-contrast text). Used by the signature
+    /// editor format selector and other multi-select chip groups.
+    /// </summary>
+    public bool Selected { get; set; }
+
     private bool _hover;
     private bool _pressed;
 
@@ -124,30 +131,48 @@ internal class ChipButton : Control
         var rect = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
         using var path = Theme.RoundedRect(rect, 8);
 
-        var fillColor = _pressed ? Theme.SurfaceHover
+        var fillColor = Selected ? Theme.AccentBg
+                       : _pressed ? Theme.SurfaceHover
                        : _hover ? Theme.SurfaceHi
                        : Theme.Surface;
-        var borderColor = _hover ? Theme.BorderHi : Theme.Border;
+        var borderColor = Selected ? Theme.Accent
+                         : _hover ? Theme.BorderHi
+                         : Theme.Border;
 
         using (var fill = new SolidBrush(fillColor))
             g.FillPath(fill, path);
-        using (var pen = new Pen(borderColor, 1f))
+        using (var pen = new Pen(borderColor, Selected ? 1.4f : 1f))
             g.DrawPath(pen, path);
 
         const int padX = 12;
         using var codeFont = Theme.ChipCode();
         using var labelFont = Theme.ChipLabel();
 
+        var codeColor = Selected ? Theme.AccentHi
+                       : _hover ? Theme.AccentHi
+                       : Theme.AccentSoft;
+
         var codeSize = TextRenderer.MeasureText(g, Code, codeFont, Size.Empty, TextFormatFlags.NoPadding);
         var codeY = (Height - codeSize.Height) / 2;
-        TextRenderer.DrawText(g, Code, codeFont, new Point(padX, codeY),
-            _hover ? Theme.AccentHi : Theme.AccentSoft, TextFormatFlags.NoPadding);
 
-        var labelX = padX + codeSize.Width + 10;
-        var labelSize = TextRenderer.MeasureText(g, Label, labelFont, Size.Empty, TextFormatFlags.NoPadding);
-        var labelY = (Height - labelSize.Height) / 2;
-        TextRenderer.DrawText(g, Label, labelFont, new Point(labelX, labelY),
-            Theme.Text, TextFormatFlags.NoPadding);
+        if (string.IsNullOrEmpty(Label))
+        {
+            // Center the code text horizontally when there is no label.
+            var codeX = (Width - codeSize.Width) / 2;
+            TextRenderer.DrawText(g, Code, codeFont, new Point(codeX, codeY),
+                codeColor, TextFormatFlags.NoPadding);
+        }
+        else
+        {
+            TextRenderer.DrawText(g, Code, codeFont, new Point(padX, codeY),
+                codeColor, TextFormatFlags.NoPadding);
+
+            var labelX = padX + codeSize.Width + 10;
+            var labelSize = TextRenderer.MeasureText(g, Label, labelFont, Size.Empty, TextFormatFlags.NoPadding);
+            var labelY = (Height - labelSize.Height) / 2;
+            TextRenderer.DrawText(g, Label, labelFont, new Point(labelX, labelY),
+                Theme.Text, TextFormatFlags.NoPadding);
+        }
     }
 }
 

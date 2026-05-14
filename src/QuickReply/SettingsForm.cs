@@ -38,6 +38,7 @@ public class SettingsForm : Form
 
     // Privacy
     private CheckBox _safeSignatureCheckbox = null!;
+    private ComboBox _signatureFormatCombo = null!;
     private ActionButton _openDataFolderButton = null!;
     private Label _dataLocationLabel = null!;
 
@@ -71,7 +72,7 @@ public class SettingsForm : Form
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
         Font = new Font("Segoe UI", 9.75f);
-        ClientSize = new Size(640, 880);
+        ClientSize = new Size(640, 936);
         DoubleBuffered = true;
 
         const int pad = 24;
@@ -323,6 +324,36 @@ public class SettingsForm : Form
             Location = new Point(pad + 2, 714)
         };
 
+        var sigFormatLabel = new Label
+        {
+            Text = "Signature format",
+            Font = Theme.Body(),
+            ForeColor = Theme.TextMuted,
+            BackColor = Theme.Bg,
+            AutoSize = true,
+            Location = new Point(pad, 742)
+        };
+        _signatureFormatCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = Theme.Body(),
+            BackColor = Theme.Surface,
+            ForeColor = Theme.Text,
+            FlatStyle = FlatStyle.Flat,
+            Location = new Point(pad + 180, 738),
+            Width = 200
+        };
+        _signatureFormatCombo.Items.AddRange(new object[] { "HTML", "Markdown", "Plain text" });
+        var sigFormatHint = new Label
+        {
+            Text = "Source format for editing. HTML and Markdown produce rich paste; plain text is always safe.",
+            Font = Theme.Status(),
+            ForeColor = Theme.TextDim,
+            BackColor = Theme.Bg,
+            AutoSize = true,
+            Location = new Point(pad + 2, 772)
+        };
+
         _dataLocationLabel = new Label
         {
             Text = $"Data folder: {PathsService.DataDirectory}{(PathsService.IsPortable ? "  (portable mode)" : "")}",
@@ -331,14 +362,14 @@ public class SettingsForm : Form
             BackColor = Theme.Bg,
             AutoSize = false,
             Size = new Size(inner - 150, 18),
-            Location = new Point(pad, 742)
+            Location = new Point(pad, 798)
         };
         _openDataFolderButton = new ActionButton
         {
             Text = "Open folder",
             Style = ActionButtonStyle.Secondary,
             Size = new Size(120, 28),
-            Location = new Point(ClientSize.Width - pad - 120, 738),
+            Location = new Point(ClientSize.Width - pad - 120, 794),
             BackColor = Theme.Bg
         };
         _openDataFolderButton.Click += (_, _) => OpenDataFolder();
@@ -346,7 +377,7 @@ public class SettingsForm : Form
         // ── Footer ────────────────────────────────────────────────────────
         _statusLabel = new Label
         {
-            Location = new Point(pad + 2, 826),
+            Location = new Point(pad + 2, 882),
             AutoSize = false,
             Size = new Size(inner - 320, 24),
             TextAlign = ContentAlignment.MiddleLeft,
@@ -360,9 +391,10 @@ public class SettingsForm : Form
             Text = "Reset to defaults",
             Style = ActionButtonStyle.Ghost,
             Size = new Size(140, 34),
-            Location = new Point(ClientSize.Width - pad - 308, 822),
+            Location = new Point(ClientSize.Width - pad - 308, 878),
             BackColor = Theme.Bg
         };
+
         _resetButton.Click += (_, _) => ResetToDefaults();
 
         _cancelButton = new ActionButton
@@ -370,7 +402,7 @@ public class SettingsForm : Form
             Text = "Cancel",
             Style = ActionButtonStyle.Ghost,
             Size = new Size(78, 34),
-            Location = new Point(ClientSize.Width - pad - 164, 822),
+            Location = new Point(ClientSize.Width - pad - 164, 878),
             BackColor = Theme.Bg
         };
         _cancelButton.Click += (_, _) =>
@@ -384,7 +416,7 @@ public class SettingsForm : Form
             Text = "Save",
             Style = ActionButtonStyle.Primary,
             Size = new Size(82, 34),
-            Location = new Point(ClientSize.Width - pad - 82, 822),
+            Location = new Point(ClientSize.Width - pad - 82, 878),
             BackColor = Theme.Bg
         };
         _saveButton.Click += (_, _) => DoSave();
@@ -418,6 +450,9 @@ public class SettingsForm : Form
         Controls.Add(privacyHeader);
         Controls.Add(_safeSignatureCheckbox);
         Controls.Add(safeHint);
+        Controls.Add(sigFormatLabel);
+        Controls.Add(_signatureFormatCombo);
+        Controls.Add(sigFormatHint);
         Controls.Add(_dataLocationLabel);
         Controls.Add(_openDataFolderButton);
 
@@ -459,6 +494,12 @@ public class SettingsForm : Form
         _signatureCodeInput.Text = s.SignatureCode;
         _updateCheckCheckbox.Checked = s.CheckForUpdatesOnStartup;
         _safeSignatureCheckbox.Checked = s.SafeSignatureMode;
+        _signatureFormatCombo.SelectedIndex = s.SignatureFormat switch
+        {
+            "markdown"  => 1,
+            "plaintext" => 2,
+            _           => 0  // html
+        };
         _statusLabel.Text = string.Empty;
     }
 
@@ -525,6 +566,13 @@ public class SettingsForm : Form
         // Preserve fields the form does not edit (Theme, TutorialShown) so we
         // never clobber them on save.
         var current = _settingsService.Current;
+        var sigFormat = _signatureFormatCombo.SelectedIndex switch
+        {
+            1 => "markdown",
+            2 => "plaintext",
+            _ => "html"
+        };
+
         PendingSettings = new AppSettings
         {
             AutoPaste                  = _autoPasteCheckbox.Checked,
@@ -536,6 +584,7 @@ public class SettingsForm : Form
             CheckForUpdatesOnStartup   = _updateCheckCheckbox.Checked,
             RandomizeResponses         = _randomizeCheckbox.Checked,
             SignatureCode              = sigCode,
+            SignatureFormat            = sigFormat,
             TutorialShown              = current.TutorialShown,
             SafeSignatureMode          = _safeSignatureCheckbox.Checked
         };
